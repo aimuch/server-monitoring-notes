@@ -1,0 +1,16 @@
+# 数据源用 provisioning 声明，不要在 UI 里点。
+# 好处：容器重建/换机器后数据源自动回来，看板里存的 datasource uid 不会失效。
+# 对应文档：docs/21-grafana-数据源与看板.md
+apiVersion: 1
+
+datasources:
+  - name: Prometheus
+    type: prometheus
+    access: proxy
+    # 固定 uid —— 看板 JSON 里引用的就是它，不写死的话每次重建都是新 uid，导入的看板会指向空数据源
+    uid: prometheus
+    url: http://prometheus:9090
+    isDefault: true
+    jsonData:
+      # 要和 prometheus.yml 的 scrape_interval 一致，否则 $__rate_interval 算出来不对
+      timeInterval: 15s

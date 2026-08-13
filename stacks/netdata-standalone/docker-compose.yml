@@ -1,0 +1,48 @@
+# Netdata 单机版。对应文档：docs/10-netdata-单机.md
+#
+# 每一项挂载/权限都不是抄来凑数的，删掉哪个会丢什么图表见文档「挂载与权限逐项解释」。
+# 注意：本文件按 **Linux 服务器**（真实目标环境）写。在 macOS + OrbStack 上跑时，
+# /proc /sys /etc/os-release 这三个宿主路径不存在，需要注掉——见同目录 README。
+
+name: netdata-standalone
+
+services:
+  netdata:
+    image: netdata/netdata:v2.11.0
+    container_name: netdata
+    # 不显式指定的话主机名是容器 ID，UI 里节点名每次重建都变
+    hostname: netdata-standalone
+    restart: unless-stopped
+    ports:
+      - "19999:19999"
+    # 让 netdata 看到宿主的进程树（apps.plugin 按应用分组的 CPU/内存图靠它）
+    pid: host
+    cap_add:
+      - SYS_PTRACE        # apps.plugin 读 /proc/<pid>/io 等需要
+      - SYS_ADMIN         # ebpf.plugin / cgroup 采集需要
+      - DAC_READ_SEARCH   # 不加的话日志里刷 "apps.plugin should run with CAP_DAC_READ_SEARCH"
+    security_opt:
+      - apparmor:unconfined
+    volumes:
+      # 配置与数据落到 named volume，容器重建后 dbengine 历史数据还在
+      - netdataconfig:/etc/netdata
+      - netdatalib:/var/lib/netdata
+      - netdatacache:/var/cache/netdata
+      # 宿主只读挂载：把 UID/GID 翻译成用户名、图表时间轴跟宿主时区一致
+      - /etc/passwd:/host/etc/passwd:ro
+      - /etc/group:/host/etc/group:ro
+      - /etc/localtime:/etc/localtime:ro
+      # 核心指标来源：CPU/内存/磁盘/网络全部从这两个伪文件系统读
+      - /proc:/host/proc:ro
+      - /sys:/host/sys:ro
+      # 让 UI 上「操作系统」显示成宿主发行版而不是容器里的 Alpine/Debian
+      - /etc/os-release:/host/etc/os-release:ro
+      # systemd journal / syslog 采集
+      - /var/log:/host/var/log:ro
+      # 容器列表与每容器资源占用
+      - /var/run/docker.sock:/var/run/docker.sock:ro
+
+volumes:
+  netdataconfig:
+  netdatalib:
+  netdatacache:

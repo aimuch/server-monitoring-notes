@@ -1,0 +1,31 @@
+global:
+  # 15s 是通用起点：再密指标量和磁盘涨得快，再稀疏突发尖峰会被平掉
+  scrape_interval: 15s
+  evaluation_interval: 15s
+  external_labels:
+    cluster: demo
+
+scrape_configs:
+  # Prometheus 自己
+  - job_name: prometheus
+    static_configs:
+      - targets: ["localhost:9090"]
+
+  # 机器指标。加机器就往 targets 里加一行；机器多了改用 file_sd_configs（见文档）
+  - job_name: node
+    static_configs:
+      - targets: ["node-exporter:9100"]
+        labels:
+          # 自己打的标签，看板上按这个筛比按 instance 的 host:port 好用
+          nodename: demo-node-1
+
+  # Netdata 直接当 exporter 抓，不用额外装东西
+  # 详见 docs/22-netdata-接入-prometheus.md（本 stack 里没起 netdata，这段默认注掉）
+  # - job_name: netdata
+  #   metrics_path: /api/v1/allmetrics
+  #   params:
+  #     format: [prometheus]
+  #     source: [average]
+  #   honor_labels: true
+  #   static_configs:
+  #     - targets: ["netdata:19999"]

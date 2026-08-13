@@ -1,0 +1,60 @@
+# Netdata 集群（parent / child 流式复制）。对应文档：docs/11-netdata-集群-parent-child.md
+#
+# 拓扑：child1 / child2 只采集不落盘，把指标流给 parent；只有 parent 暴露 19999。
+# 真实环境里 child 就是每台业务机，parent 是一台单独的监控机。
+
+name: netdata-parent-child
+
+x-netdata-common: &netdata-common
+  image: netdata/netdata:v2.11.0
+  restart: unless-stopped
+  cap_add:
+    - SYS_PTRACE
+    - SYS_ADMIN
+    - DAC_READ_SEARCH
+  security_opt:
+    - apparmor:unconfined
+
+services:
+  parent:
+    <<: *netdata-common
+    container_name: nd-parent
+    hostname: nd-parent
+    ports:
+      - "19999:19999"
+    volumes:
+      # 只覆盖 stream.conf 这一个文件，其余配置仍用镜像里的 stock 版本
+      - ./conf/parent-stream.conf:/etc/netdata/stream.conf:ro
+      # parent 要存所有 child 的历史数据，lib/cache 必须持久化
+      - nd-parent-lib:/var/lib/netdata
+      - nd-parent-cache:/var/cache/netdata
+
+  child1:
+    <<: *netdata-common
+    container_name: nd-child1
+    # 必须显式指定：不指定的话主机名是容器 ID，parent 上的节点名每次重建都变
+    hostname: nd-child1
+    depends_on: [parent]
+    volumes:
+      - ./conf/child-stream.conf:/etc/netdata/stream.conf:ro
+      # 每个 child 独立 volume —— 共用会导致 machine GUID 相同，parent 上两个节点合并成一个
+      - nd-child1-lib:/var/lib/netdata
+      - nd-child1-cache:/var/cache/netdata
+
+  child2:
+    <<: *netdata-common
+    container_name: nd-child2
+    hostname: nd-child2
+    depends_on: [parent]
+    volumes:
+      - ./conf/child-stream.conf:/etc/netdata/stream.conf:ro
+      - nd-child2-lib:/var/lib/netdata
+      - nd-child2-cache:/var/cache/netdata
+
+volumes:
+  nd-parent-lib:
+  nd-parent-cache:
+  nd-child1-lib:
+  nd-child1-cache:
+  nd-child2-lib:
+  nd-child2-cache:

@@ -1,0 +1,14 @@
+# macOS
+.DS_Store
+._*
+
+# 编辑器
+.vscode/
+.idea/
+*.swp
+
+# 运行产物 / 本地覆盖
+**/data/
+**/*.local.yml
+**/*.local.yaml
+.env
