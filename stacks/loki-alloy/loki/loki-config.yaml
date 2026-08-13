@@ -1,0 +1,59 @@
+# 基于镜像自带的 /etc/loki/local-config.yaml 改的（grafana/loki:3.7.6）。
+# 只加了保留策略和限流，其余保持官方默认 —— 单机跑够用。
+# 对应文档：docs/40-日志-loki-alloy.md
+
+auth_enabled: false
+
+server:
+  http_listen_port: 3100
+  # 日志行长的话默认 4MB 的 grpc 限制会不够
+  grpc_server_max_recv_msg_size: 8388608
+  grpc_server_max_send_msg_size: 8388608
+
+common:
+  instance_addr: 127.0.0.1
+  path_prefix: /loki
+  storage:
+    filesystem:
+      chunks_directory: /loki/chunks
+      rules_directory: /loki/rules
+  replication_factor: 1
+  ring:
+    kvstore:
+      store: inmemory
+
+schema_config:
+  configs:
+    - from: 2020-10-24
+      store: tsdb              # v3 起就用 tsdb，boltdb-shipper 是老写法
+      object_store: filesystem
+      schema: v13
+      index:
+        prefix: index_
+        period: 24h
+
+limits_config:
+  # 允许接收多久之前的日志。默认 1 周；补历史日志时不放宽会被拒
+  reject_old_samples: true
+  reject_old_samples_max_age: 168h
+  # 单租户摄入速率，压测/大量补数据时要调
+  ingestion_rate_mb: 16
+  ingestion_burst_size_mb: 32
+  # 保留时长，配合下面的 compactor 才真正生效
+  retention_period: 168h
+  # 单条查询能扫的最大时间跨度，防止一条查询把内存打爆
+  max_query_length: 721h
+
+# 真正执行删除的组件。不配这个，retention_period 只是个摆设
+compactor:
+  working_directory: /loki/compactor
+  delete_request_store: filesystem
+  retention_enabled: true
+  compaction_interval: 10m
+  retention_delete_delay: 2h
+
+ruler:
+  alertmanager_url: http://localhost:9093
+
+analytics:
+  reporting_enabled: false

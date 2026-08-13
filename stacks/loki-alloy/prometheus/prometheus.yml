@@ -1,0 +1,19 @@
+global:
+  scrape_interval: 15s
+
+scrape_configs:
+  - job_name: prometheus
+    static_configs:
+      - targets: ["localhost:9090"]
+
+  - job_name: node
+    static_configs:
+      - targets: ["node-exporter:9100"]
+        labels:
+          # 这个标签是「指标 → 日志」跳转的桥：看板上按它跳到对应容器的日志
+          container: la-node-exporter
+
+  # Alloy 自己也吐 Prometheus 指标，能看到发了多少行、有没有报错
+  - job_name: alloy
+    static_configs:
+      - targets: ["alloy:12345"]

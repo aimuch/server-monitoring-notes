@@ -1,0 +1,74 @@
+# kube-prometheus-stack 的 values 覆盖 —— 面向「本地/小集群跑得动」，不是生产配置。
+# 对应文档：docs/70-k8s-kube-prometheus-stack.md
+#
+# 安装：
+#   helm install monitoring prometheus-community/kube-prometheus-stack \
+#     -n monitoring --create-namespace --version 88.3.0 -f k8s/values.yaml
+#
+# 完整可覆盖项：helm show values prometheus-community/kube-prometheus-stack
+
+prometheus:
+  prometheusSpec:
+    # 本地跑不需要留 15 天
+    retention: 2d
+    resources:
+      requests: {cpu: 100m, memory: 400Mi}
+      limits:   {memory: 1Gi}
+
+    # ⚠️ 默认只会采「带 release=monitoring 标签」的 ServiceMonitor。
+    # 自己写的 ServiceMonitor 忘了打这个标签 = 装了但抓不到，这是本 chart 第一大坑。
+    # 下面三个设成 false 表示「不按 label 筛，全都要」，本地图省事；
+    # 生产集群建议保持默认（true）并老老实实打标签，否则会把别人的 monitor 也抓进来。
+    serviceMonitorSelectorNilUsesHelmValues: false
+    podMonitorSelectorNilUsesHelmValues: false
+    ruleSelectorNilUsesHelmValues: false
+
+    # 本地用 emptyDir（Pod 一删数据就没）。生产必须换成 storageSpec 挂 PVC
+    storageSpec: {}
+
+grafana:
+  adminPassword: admin
+  resources:
+    requests: {cpu: 50m, memory: 128Mi}
+    limits:   {memory: 512Mi}
+  # 本地用 port-forward 访问就够，不建 Ingress
+  service:
+    type: ClusterIP
+  persistence:
+    enabled: false
+
+alertmanager:
+  alertmanagerSpec:
+    resources:
+      requests: {cpu: 20m, memory: 64Mi}
+      limits:   {memory: 256Mi}
+    storage: {}
+
+# kubelet 的 cAdvisor 指标（容器 CPU/内存）就靠它，别关
+kubelet:
+  enabled: true
+
+kube-state-metrics:
+  resources:
+    requests: {cpu: 20m, memory: 64Mi}
+    limits:   {memory: 256Mi}
+
+prometheus-node-exporter:
+  resources:
+    requests: {cpu: 20m, memory: 32Mi}
+    limits:   {memory: 128Mi}
+
+# ---- 托管集群（EKS/GKE/ACK 等）上必须关掉的部分 ----
+# 控制面组件由云厂商托管，指标端口不对外，开着这些只会得到一堆永远 down 的 target。
+# OrbStack 这种单节点本地集群同理：etcd/scheduler/controller-manager 的指标端口
+# 默认只监听 127.0.0.1，抓不到。
+kubeApiServer:
+  enabled: true
+kubeControllerManager:
+  enabled: false
+kubeScheduler:
+  enabled: false
+kubeEtcd:
+  enabled: false
+kubeProxy:
+  enabled: false

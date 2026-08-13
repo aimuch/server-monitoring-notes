@@ -1,0 +1,63 @@
+global:
+  scrape_interval: 15s
+
+scrape_configs:
+  - job_name: prometheus
+    static_configs:
+      - targets: ["localhost:9090"]
+
+  # blackbox 自身的运行指标（不是探测结果）
+  - job_name: blackbox-exporter
+    static_configs:
+      - targets: ["blackbox:9115"]
+
+  # ---- 拨测：HTTP ----
+  # 这段 relabel 是 blackbox 的固定套路，四步缺一不可，逐行解释见文档
+  - job_name: blackbox-http
+    metrics_path: /probe
+    params:
+      module: [http_2xx]
+    static_configs:
+      - targets:
+          - http://target-nginx          # 同网络内的容器
+          - https://www.baidu.com        # 公网，顺带演示证书到期指标
+    relabel_configs:
+      # 1. 把要探测的地址从 __address__ 挪到 URL 查询参数 target
+      - source_labels: [__address__]
+        target_label: __param_target
+      # 2. 让指标上的 instance 显示被测目标，而不是 blackbox 自己
+      - source_labels: [__param_target]
+        target_label: instance
+      # 3. 真正要连的是 blackbox_exporter
+      - target_label: __address__
+        replacement: blackbox:9115
+
+  # ---- 拨测：TCP 端口 ----
+  - job_name: blackbox-tcp
+    metrics_path: /probe
+    params:
+      module: [tcp_connect]
+    static_configs:
+      - targets: ["target-nginx:80"]
+    relabel_configs:
+      - source_labels: [__address__]
+        target_label: __param_target
+      - source_labels: [__param_target]
+        target_label: instance
+      - target_label: __address__
+        replacement: blackbox:9115
+
+  # ---- 拨测：ICMP ----
+  - job_name: blackbox-icmp
+    metrics_path: /probe
+    params:
+      module: [icmp]
+    static_configs:
+      - targets: ["target-nginx", "1.1.1.1"]
+    relabel_configs:
+      - source_labels: [__address__]
+        target_label: __param_target
+      - source_labels: [__param_target]
+        target_label: instance
+      - target_label: __address__
+        replacement: blackbox:9115

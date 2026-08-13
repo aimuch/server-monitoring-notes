@@ -1,0 +1,46 @@
+# Promtail 配置 —— 和 loki-alloy 那套功能等价，用来做对照。
+# ⚠️ Promtail 已于 2026-03-02 官方 EOL，新部署请用 Alloy。见 docs/41-日志-promtail-与迁移.md
+
+server:
+  http_listen_port: 9080
+  grpc_listen_port: 0
+
+# 记录每个文件读到哪儿了，重启后接着读。等价于 Alloy 的 /var/lib/alloy/data
+positions:
+  filename: /tmp/positions.yaml
+
+clients:
+  - url: http://loki:3100/loki/api/v1/push
+
+scrape_configs:
+  # ---- 采集方式一：Docker 容器日志 ----
+  - job_name: docker
+    docker_sd_configs:
+      - host: unix:///var/run/docker.sock
+        refresh_interval: 5s
+    relabel_configs:
+      - source_labels: ["__meta_docker_container_name"]
+        regex: "/(.*)"
+        target_label: container
+      - source_labels: ["__meta_docker_container_log_stream"]
+        target_label: stream
+      - target_label: job
+        replacement: docker
+    pipeline_stages:
+      - regex:
+          expression: "(?i)(?P<level>ERROR|WARN|INFO|DEBUG)"
+      - labels:
+          level:
+
+  # ---- 采集方式二：文件 ----
+  - job_name: applog
+    static_configs:
+      - targets: [localhost]
+        labels:
+          job: applog
+          __path__: /var/log/app/*.log
+    pipeline_stages:
+      - regex:
+          expression: "(?i)(?P<level>ERROR|WARN|INFO|DEBUG)"
+      - labels:
+          level:

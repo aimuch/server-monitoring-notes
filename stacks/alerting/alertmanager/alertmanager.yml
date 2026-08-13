@@ -1,0 +1,81 @@
+# 对应文档：docs/30-告警-alertmanager.md
+#
+# 四块内容，职责别混：
+#   route         告警往哪儿发、怎么攒批
+#   receivers     发到哪个接收端
+#   inhibit_rules 配置态的压制（大故障来了别再报小的）
+#   time_intervals 时间窗（维护期/上班时间）
+
+global:
+  # 一条告警多久没再收到 Prometheus 的续报就判定为已恢复。
+  # 必须大于 Prometheus 的 evaluation_interval，否则会误判恢复又重新触发，反复横跳。
+  resolve_timeout: 5m
+
+route:
+  # 按这些标签把告警攒成一批发。改这里等于改「一条消息里塞几个告警」
+  group_by: ["alertname", "instance"]
+  # 攒批等待：第一条来了先等 10s，看还有没有同组的，一起发
+  group_wait: 10s
+  # 同一组里有**新**成员时，最快多久发下一条
+  group_interval: 30s
+  # 同一组内容没变时，多久重复提醒一次。生产上别设太小，会把人烦到静音
+  repeat_interval: 1h
+  receiver: default
+
+  routes:
+    # 子路由从上往下匹配，命中即停 —— 除非 continue: true
+    - matchers: ['severity="critical"']
+      receiver: critical
+      # critical 单独攒批策略：来得更快、重复得更勤
+      group_wait: 5s
+      repeat_interval: 10m
+
+    - matchers: ['team="dba"']
+      receiver: dba
+      # 半夜的 DB 告警不发（演示 time_intervals）
+      mute_time_intervals: [off-hours]
+
+    # 走钉钉/飞书适配器，见 docs/31-告警-钉钉飞书接入.md
+    - matchers: ['notify="im"']
+      receiver: im
+      group_wait: 5s
+
+receivers:
+  - name: default
+    webhook_configs:
+      - url: http://sink:8080/default
+        send_resolved: true
+
+  - name: critical
+    webhook_configs:
+      - url: http://sink:8080/critical
+        send_resolved: true
+
+  - name: dba
+    webhook_configs:
+      - url: http://sink:8080/dba
+        send_resolved: true
+
+  # 钉钉/飞书 —— 见 docs/31-告警-钉钉飞书接入.md
+  # 这里发给适配器，适配器再转成机器人认识的格式
+  - name: im
+    webhook_configs:
+      # fsurl 平时填真实的飞书机器人地址；这里指向 sink，好把**转换后的报文**抓下来看。
+      # 注意 URL 形态不能随便瞎写：适配器的默认模板会对它做字符串切片，太短会 panic（见文档）
+      - url: http://prometheus-alert:8080/prometheusalert?type=fs&tpl=prometheus-fs&fsurl=http://sink:8080/open-apis/bot/v2/hook/2f1c0e64-9b3a-4d77-8f21-5c6e9a0b7d33
+        send_resolved: true
+
+inhibit_rules:
+  # 机器都挂了，就别再报它上面的服务了
+  - source_matchers: ['alertname="InstanceDown"']
+    target_matchers: ['severity=~"warning|critical"']
+    # 只压制**同一台机器**上的告警 —— 漏了 equal 会把全集群都压掉
+    equal: ["instance"]
+
+time_intervals:
+  - name: off-hours
+    time_intervals:
+      - times:
+          - start_time: "00:00"
+            end_time: "08:00"
+        location: Asia/Shanghai

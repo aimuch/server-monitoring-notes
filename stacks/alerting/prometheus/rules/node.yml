@@ -1,0 +1,47 @@
+# 机器告警规则。对应文档：docs/30-告警-alertmanager.md
+# 校验：docker compose exec prometheus promtool check rules /etc/prometheus/rules/node.yml
+
+groups:
+  - name: node
+    # 多久跑一次这组规则，不写就用 global.evaluation_interval
+    interval: 15s
+    rules:
+      - alert: InstanceDown
+        expr: up == 0
+        # 连续 1 分钟为真才真正触发。没有 for 的话网络抖一下就报警
+        for: 1m
+        labels:
+          severity: critical
+        annotations:
+          summary: "{{ $labels.instance }} 掉了"
+          description: "{{ $labels.job }} / {{ $labels.instance }} 已经 1 分钟抓不到了"
+
+      - alert: HostHighCpu
+        expr: 100 - avg by (instance) (rate(node_cpu_seconds_total{mode="idle"}[5m])) * 100 > 85
+        for: 5m
+        labels:
+          severity: warning
+        annotations:
+          summary: "{{ $labels.instance }} CPU 高"
+          description: "CPU 使用率 {{ $value | printf \"%.1f\" }}% 已持续 5 分钟"
+
+      - alert: HostHighMemory
+        # 用 MemAvailable，不是 MemFree —— 后者不含可回收的 page cache，算出来虚高
+        expr: 100 * (1 - node_memory_MemAvailable_bytes / node_memory_MemTotal_bytes) > 90
+        for: 5m
+        labels:
+          severity: warning
+        annotations:
+          summary: "{{ $labels.instance }} 内存高"
+
+      - alert: HostDiskWillFillIn4h
+        # 按过去 1 小时的斜率外推 4 小时，比单纯的「用了 80%」有用得多：
+        # 一块常年 85% 但不涨的盘不该报警，一块从 20% 冲到 60% 的盘该报
+        expr: |
+          predict_linear(node_filesystem_avail_bytes{fstype!~"tmpfs|overlay"}[1h], 4*3600) < 0
+          and node_filesystem_avail_bytes{fstype!~"tmpfs|overlay"} > 0
+        for: 10m
+        labels:
+          severity: critical
+        annotations:
+          summary: "{{ $labels.instance }} 的 {{ $labels.mountpoint }} 预计 4 小时内写满"

@@ -1,0 +1,71 @@
+// Grafana Alloy 配置。语法是 River DSL，不是 YAML —— 和 Promtail 完全不是一套东西。
+// 对应文档：docs/40-日志-loki-alloy.md
+//
+// 数据流：组件之间靠 forward_to / 引用 上游组件的 .output 串起来，
+// 在 http://localhost:12345/graph 能看到实际连成的图。
+
+// ---------- 出口：写到 Loki ----------
+loki.write "default" {
+  endpoint {
+    url = "http://loki:3100/loki/api/v1/push"
+  }
+}
+
+// ---------- 采集方式一：Docker 容器日志 ----------
+discovery.docker "containers" {
+  host             = "unix:///var/run/docker.sock"
+  refresh_interval = "5s"
+}
+
+// 把 Docker 的元数据整理成有用的标签。
+// 注意标签基数：容器 ID、镜像 digest 这类**千万别**做成标签，会把 Loki 索引撑爆
+discovery.relabel "containers" {
+  targets = discovery.docker.containers.targets
+
+  rule {
+    source_labels = ["__meta_docker_container_name"]
+    regex         = "/(.*)"        // Docker 的容器名带前导斜杠，去掉
+    target_label  = "container"
+  }
+
+  rule {
+    source_labels = ["__meta_docker_container_log_stream"]
+    target_label  = "stream"       // stdout / stderr
+  }
+}
+
+loki.source.docker "containers" {
+  host       = "unix:///var/run/docker.sock"
+  targets    = discovery.relabel.containers.output
+  labels     = { job = "docker" }
+  forward_to = [loki.process.add_level.receiver]
+}
+
+// ---------- 采集方式二：文件 ----------
+// 这两个组件合起来才等价于 Promtail 的一个 scrape_configs 条目
+local.file_match "applogs" {
+  path_targets = [{
+    __path__ = "/var/log/app/*.log",
+    job      = "applog",
+  }]
+  sync_period = "5s"
+}
+
+loki.source.file "applogs" {
+  targets    = local.file_match.applogs.targets
+  forward_to = [loki.process.add_level.receiver]
+}
+
+// ---------- 处理管道 ----------
+// 等价于 Promtail 的 pipeline_stages
+loki.process "add_level" {
+  // 从日志正文里认出级别，写成标签，这样 LogQL 里能直接 {level="error"} 过滤
+  stage.regex {
+    expression = "(?i)(?P<level>ERROR|WARN|INFO|DEBUG)"
+  }
+  stage.labels {
+    values = { level = "" }
+  }
+
+  forward_to = [loki.write.default.receiver]
+}

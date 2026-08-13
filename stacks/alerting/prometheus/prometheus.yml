@@ -1,0 +1,28 @@
+global:
+  scrape_interval: 15s
+  # 多久跑一次告警规则。resolve_timeout 必须比它大
+  evaluation_interval: 15s
+
+# 规则文件，支持通配
+rule_files:
+  - /etc/prometheus/rules/*.yml
+
+# 告警往哪个 Alertmanager 送
+alerting:
+  alertmanagers:
+    - static_configs:
+        - targets: ["alertmanager:9093"]
+
+scrape_configs:
+  - job_name: prometheus
+    static_configs:
+      - targets: ["localhost:9090"]
+
+  - job_name: node
+    static_configs:
+      - targets: ["node-exporter:9100"]
+
+  # 故意留一个抓不到的 target，用来让 InstanceDown 真的烧起来
+  - job_name: dead-on-purpose
+    static_configs:
+      - targets: ["nowhere:9100"]

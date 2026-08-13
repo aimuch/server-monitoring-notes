@@ -1,0 +1,22 @@
+# 两个数据源并排放着，同一条 PromQL 在两边分别查，直观对比。
+# VictoriaMetrics 用的就是 prometheus 类型 —— 它兼容 Prometheus 的查询 API。
+apiVersion: 1
+
+datasources:
+  - name: Prometheus
+    type: prometheus
+    access: proxy
+    uid: prometheus
+    url: http://prometheus:9090
+    isDefault: true
+    jsonData:
+      timeInterval: 15s
+
+  - name: VictoriaMetrics
+    type: prometheus
+    access: proxy
+    uid: victoriametrics
+    # VM 的 Prometheus 兼容查询接口在 /prometheus 前缀下（也可直接用根路径）
+    url: http://victoria-metrics:8428/prometheus
+    jsonData:
+      timeInterval: 15s

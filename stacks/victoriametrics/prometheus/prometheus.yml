@@ -1,0 +1,26 @@
+global:
+  scrape_interval: 15s
+  external_labels:
+    # remote_write 出去的数据带上这个，多个 Prometheus 写同一个 VM 时区分来源
+    prometheus_instance: prom-1
+
+# 抓到的数据除了本地 TSDB，再复制一份写给 VictoriaMetrics。
+# 注意这是**复制**不是转移：Prometheus 本地照样存，所以能直接对比两边的磁盘占用。
+remote_write:
+  - url: http://victoria-metrics:8428/api/v1/write
+    # 发送队列。指标量大或网络慢时才需要调，默认值对小规模够用
+    queue_config:
+      max_samples_per_send: 10000
+      capacity: 20000
+      max_shards: 10
+
+scrape_configs:
+  - job_name: prometheus
+    static_configs:
+      - targets: ["localhost:9090"]
+
+  - job_name: node
+    static_configs:
+      - targets: ["node-exporter:9100"]
+        labels:
+          nodename: demo-node-1

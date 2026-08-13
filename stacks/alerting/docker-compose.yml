@@ -1,0 +1,81 @@
+# Prometheus + Alertmanager + 报文接收器 + 钉钉/飞书适配器
+# 对应文档：docs/30-告警-alertmanager.md、docs/31-告警-钉钉飞书接入.md
+
+name: alerting
+
+services:
+  prometheus:
+    image: prom/prometheus:v3.13.2
+    container_name: am-prometheus
+    restart: unless-stopped
+    ports:
+      - "9090:9090"
+    command:
+      - --config.file=/etc/prometheus/prometheus.yml
+      - --storage.tsdb.path=/prometheus
+      - --web.enable-lifecycle
+    volumes:
+      - ./prometheus/prometheus.yml:/etc/prometheus/prometheus.yml:ro
+      - ./prometheus/rules:/etc/prometheus/rules:ro
+      - prom-data:/prometheus
+
+  alertmanager:
+    image: prom/alertmanager:v0.33.1
+    container_name: alertmanager
+    restart: unless-stopped
+    ports:
+      - "9093:9093"
+    command:
+      - --config.file=/etc/alertmanager/alertmanager.yml
+      - --storage.path=/alertmanager
+      # 静默、抑制状态存这儿；集群模式下还要 --cluster.* 参数（本 stack 单实例）
+      - --web.external-url=http://localhost:9093
+    volumes:
+      - ./alertmanager/alertmanager.yml:/etc/alertmanager/alertmanager.yml:ro
+      - am-data:/alertmanager
+
+  node-exporter:
+    image: prom/node-exporter:v1.12.1
+    container_name: am-node-exporter
+    restart: unless-stopped
+    expose:
+      - "9100"
+    pid: host
+    command:
+      - --path.procfs=/host/proc
+      - --path.sysfs=/host/sys
+      - --path.rootfs=/host/root
+      - --collector.filesystem.mount-points-exclude=^/(sys|proc|dev|host|etc|rootfs/var/lib/docker)($$|/)
+    volumes:
+      - /proc:/host/proc:ro
+      - /sys:/host/sys:ro
+      - /:/host/root:ro,rslave
+
+  # 假的「钉钉/飞书机器人」，把收到的报文原样存下来供查看
+  sink:
+    image: python:3.13-alpine
+    container_name: alert-sink
+    restart: unless-stopped
+    ports:
+      - "8080:8080"
+    volumes:
+      - ./sink/sink.py:/sink.py:ro
+    command: ["python", "-u", "/sink.py"]
+
+  # 钉钉/飞书/企微适配器，把 Alertmanager 的 JSON 转成机器人认识的格式
+  prometheus-alert:
+    image: feiyu563/prometheus-alert:v5.0.0
+    container_name: prometheus-alert
+    restart: unless-stopped
+    ports:
+      - "8081:8080"
+    environment:
+      PA_LOGIN_USER: admin
+      PA_LOGIN_PASSWORD: admin
+      PA_TITLE: PrometheusAlert
+      PA_OPEN_FEISHU: "1"
+      PA_OPEN_DINGDING: "1"
+
+volumes:
+  prom-data:
+  am-data:

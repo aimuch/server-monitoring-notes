@@ -1,0 +1,46 @@
+# blackbox_exporter 拨测。对应文档：docs/50-拨测-blackbox-exporter.md
+
+name: blackbox
+
+services:
+  blackbox:
+    image: prom/blackbox-exporter:v0.28.0
+    container_name: blackbox
+    restart: unless-stopped
+    ports:
+      - "9115:9115"
+    command:
+      - --config.file=/etc/blackbox/blackbox.yml
+    volumes:
+      - ./blackbox/blackbox.yml:/etc/blackbox/blackbox.yml:ro
+    # ICMP 走两条路之一：非特权 ICMP socket（要宿主 net.ipv4.ping_group_range 放开）
+    # 或者 raw socket（要 CAP_NET_RAW）。Docker 默认 cap 集本来就含 NET_RAW，
+    # 所以下面这行在默认配置下是 no-op —— 写出来是为了在 drop 掉 cap 的加固环境里也能用。
+    # 完整的四种组合实测见 docs/50-拨测-blackbox-exporter.md 第四节。
+    cap_add:
+      - NET_RAW
+
+  prometheus:
+    image: prom/prometheus:v3.13.2
+    container_name: bb-prometheus
+    restart: unless-stopped
+    ports:
+      - "9090:9090"
+    command:
+      - --config.file=/etc/prometheus/prometheus.yml
+      - --storage.tsdb.path=/prometheus
+      - --web.enable-lifecycle
+    volumes:
+      - ./prometheus/prometheus.yml:/etc/prometheus/prometheus.yml:ro
+      - prom-data:/prometheus
+
+  # 被测靶子：HTTP + TCP 都打它
+  target-nginx:
+    image: nginx:alpine
+    container_name: target-nginx
+    restart: unless-stopped
+    expose:
+      - "80"
+
+volumes:
+  prom-data:

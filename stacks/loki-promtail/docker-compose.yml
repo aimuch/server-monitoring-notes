@@ -1,0 +1,55 @@
+# Loki + Promtail —— 存量环境的参照物。
+# ⚠️ Promtail 2026-03-02 已 EOL，镜像冻结在 3.6.11（Loki 本体已到 3.7.6）。
+#    新部署请用 stacks/loki-alloy/。对应文档：docs/41-日志-promtail-与迁移.md
+#
+# 和 loki-alloy 端口冲突（3100/3000），一次只能起一套。
+
+name: loki-promtail
+
+services:
+  loki:
+    image: grafana/loki:3.7.6
+    container_name: lp-loki
+    restart: unless-stopped
+    ports:
+      - "3100:3100"
+    command: ["-config.file=/etc/loki/loki-config.yaml"]
+    volumes:
+      # 复用 loki-alloy 那份配置，两套的 Loki 端完全一样
+      - ../loki-alloy/loki/loki-config.yaml:/etc/loki/loki-config.yaml:ro
+      - loki-data:/loki
+
+  promtail:
+    image: grafana/promtail:3.6.11
+    container_name: promtail
+    restart: unless-stopped
+    ports:
+      - "9080:9080"
+    user: root
+    command: ["-config.file=/etc/promtail/promtail.yaml"]
+    volumes:
+      - ./promtail/promtail.yaml:/etc/promtail/promtail.yaml:ro
+      - /var/run/docker.sock:/var/run/docker.sock:ro
+      - ../loki-alloy/applog:/var/log/app
+    depends_on:
+      - loki
+
+  grafana:
+    image: grafana/grafana:13.1.3
+    container_name: lp-grafana
+    restart: unless-stopped
+    ports:
+      - "3000:3000"
+    environment:
+      GF_SECURITY_ADMIN_USER: admin
+      GF_SECURITY_ADMIN_PASSWORD: admin
+      GF_SECURITY_DISABLE_INITIAL_ADMIN_PASSWORD_CHANGE: "true"
+    volumes:
+      - ./grafana/provisioning:/etc/grafana/provisioning:ro
+      - grafana-data:/var/lib/grafana
+    depends_on:
+      - loki
+
+volumes:
+  loki-data:
+  grafana-data:
